@@ -7,33 +7,62 @@ class Program
 {
     public static async Task Main()
     {
-        await ListEntries7z();
+        await CreateZip();
     }
 
     private static async Task CreateZip()
     {
         IArchiveFactory factory = new ArchiveFactory();
 
-        // This overwrites the current console line
+        string sourceDirectory = @"C:\archive_test\TestData\pdf_files";
+        string destinationArchivePath = @"C:\archive_test\MyArchive.zip";
+
+        // Calculate original size (sum of all files)
+        long originalSizeBytes = Directory
+            .EnumerateFiles(sourceDirectory, "*", SearchOption.AllDirectories)
+            .Sum(file => new FileInfo(file).Length);
+
+        // Progress reporting
         var progress = new Progress<ProgressReport>(report =>
         {
-            // \r moves cursor to start of line
-            // PadRight ensures we overwrite previous longer messages
-            Console.Write($"\r{report.Percentage:000}% | {report.Message}".PadRight(Console.WindowWidth - 1));
         });
+
+        Console.WriteLine("Starting ZIP compression...");
+        var sw = System.Diagnostics.Stopwatch.StartNew();
 
         try
         {
-            Console.WriteLine("Starting operation...");
-
             await factory.CreateFromDirectoryAsync(
-                sourceDirectory: @"C:\archive_test\TestData",
-                destinationArchivePath: @"C:\archive_test\MyArchive.zip",
+                sourceDirectory: sourceDirectory,
+                destinationArchivePath: destinationArchivePath,
                 compressionLevel: ArchiveCompressionLevel.Best,
                 progress: progress,
-                token: default);
+                token: default
+            );
 
-            Console.WriteLine("\nDone!"); // Move to next line after finish
+            sw.Stop(); // stop timing
+            Console.WriteLine("\nDone!");
+
+            // Get compressed file size
+            long compressedSizeBytes = new FileInfo(destinationArchivePath).Length;
+
+            // Convert to MB
+            double originalMB = originalSizeBytes / (1024.0 * 1024.0);
+            double compressedMB = compressedSizeBytes / (1024.0 * 1024.0);
+
+            // Compression ratio (how many times smaller)
+            double ratio = compressedMB / originalMB * 100;
+
+            // Speed = MB / second
+            double speed = originalMB / sw.Elapsed.TotalSeconds;
+
+            // Output results
+            Console.WriteLine("\n=== ZIP Compression Results ===");
+            Console.WriteLine($"Original size:   {originalMB:F2} MB");
+            Console.WriteLine($"Compressed size: {compressedMB:F2} MB");
+            Console.WriteLine($"Compression ratio: {ratio:F2}% of the original size");
+            Console.WriteLine($"Speed: {speed:F2} MB/s");
+            Console.WriteLine($"Time: {sw.Elapsed.TotalSeconds:F3} s\n");
         }
         catch (Exception ex)
         {

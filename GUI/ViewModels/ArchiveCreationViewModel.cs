@@ -166,18 +166,45 @@ public partial class ArchiveCreationViewModel : ObservableObject
                 // Case A: It's a Directory
                 if (Directory.Exists(itemPath))
                 {
-                    // Logic: Get all files in directory and add them preserving relative path?
-                    // For simplicity, we assume we add the folder content to Root.
-                    // Or we could pass the folder name as 'pathInArchive'.
+                    var rootDirInfo = new DirectoryInfo(itemPath);
+                    string rootFolderName = rootDirInfo.Name; // e.g., "csv_files"
 
-                    // Let's gather all files inside
-                    var files = Directory.GetFiles(itemPath, "*", SearchOption.AllDirectories);
+                    // 1. Get ALL files recursively
+                    var allFiles = Directory.GetFiles(itemPath, "*", SearchOption.AllDirectories);
 
-                    // Add them. IMPORTANT: pathInArchive should be the folder name itself 
-                    // so we don't dump everything into root messy.
-                    string folderName = new DirectoryInfo(itemPath).Name;
+                    // 2. Group them by their physical folder on disk
+                    // Key: "C:\Path\csv_files\docx_files", Value: ["Lab1.docx", "Lab2.docx"...]
+                    var filesByDirectory = allFiles.GroupBy(f => Path.GetDirectoryName(f));
 
-                    await archive.AddFilesAsync(files, folderName, finalPass, SelectedCompression, progress, _cts.Token);
+                    foreach (var group in filesByDirectory)
+                    {
+                        // 3. Check for cancellation
+                        if (_cts.Token.IsCancellationRequested) break;
+
+                        // 4. Calculate the relative path for this specific group
+                        string sourceDir = group.Key!;
+
+                        // This calculates "docx_files" relative to "csv_files"
+                        string relativePath = Path.GetRelativePath(itemPath, sourceDir);
+
+                        // If it's the root folder itself, GetRelativePath returns "."
+                        if (relativePath == ".") relativePath = "";
+
+                        // 5. Build the final archive path
+                        // Result: "csv_files/docx_files/"
+                        string targetPathInArchive = Path.Combine(rootFolderName, relativePath)
+                                                     .Replace('\\', '/'); // Ensure Zip compatibility
+
+                        // 6. Add this batch to the archive
+                        await archive.AddFilesAsync(
+                            group.ToList(),
+                            targetPathInArchive,
+                            finalPass,
+                            SelectedCompression,
+                            progress,
+                            _cts.Token
+                        );
+                    }
                 }
                 // Case B: It's a File
                 else if (File.Exists(itemPath))
